@@ -15,6 +15,7 @@
 // Exit 0 = captured + written, non-zero = failure.
 
 #include "shared/protocol.h"
+#include <cstdlib>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <sys/mman.h>
@@ -41,7 +42,7 @@ static int connect_seqpacket(const char* path) {
 
 int main(int argc, char** argv) {
     const char* out_path = argc > 1 ? argv[1] : "/tmp/headless_frame.ppm";
-    const char* sock_path = "/tmp/freebsdx.sock";
+    const char* sock_path = std::getenv("XBUS_SOCKET") && *std::getenv("XBUS_SOCKET") ? std::getenv("XBUS_SOCKET") : "/tmp/freebsdx.sock";
 
     int fd = connect_seqpacket(sock_path);
     if (fd < 0) { std::fprintf(stderr, "FAIL: cannot connect %s\n", sock_path); return 1; }

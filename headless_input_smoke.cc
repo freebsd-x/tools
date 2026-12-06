@@ -15,6 +15,7 @@
 //
 // Exit 0 = PASS, 1 = FAIL.
 
+#include <cstdlib>
 #include <algorithm>
 #include "xkit/xbus_client.h"
 #include "xserver/ipc_socket.h"
@@ -133,7 +134,7 @@ static bool get_cursor_shape(std::shared_ptr<IpcSocket>& s, XBusClient& x, uint3
 int main() {
     std::cout << "\033[1;36m=== Headless input-injection smoke test ===\033[0m\n";
 
-    const char* path = "/tmp/freebsdx.sock";
+    const char* path = std::getenv("XBUS_SOCKET") && *std::getenv("XBUS_SOCKET") ? std::getenv("XBUS_SOCKET") : "/tmp/freebsdx.sock";   // (a headless run's own)
     int sock = -1;
     bool connected = false;
     for (int i = 0; i < 20; ++i) {

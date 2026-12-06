@@ -13,6 +13,7 @@
 //
 // Exit 0 = PASS, 1 = FAIL.
 
+#include <cstdlib>
 #include <algorithm>
 #include "xkit/xbus_client.h"
 #include "xserver/ipc_socket.h"
@@ -79,7 +80,7 @@ int main() {
     std::signal(SIGPIPE, SIG_IGN);
     std::cout << "\033[1;36m=== Headless GUI-automation smoke test ===\033[0m\n";
 
-    const char* path = "/tmp/freebsdx.sock";
+    const char* path = std::getenv("XBUS_SOCKET") && *std::getenv("XBUS_SOCKET") ? std::getenv("XBUS_SOCKET") : "/tmp/freebsdx.sock";   // (a headless run's own)
     int sock = -1; bool connected = false;
     for (int i = 0; i < 20 && !connected; ++i) {
         sock = ::socket(AF_UNIX, SOCK_SEQPACKET, 0);

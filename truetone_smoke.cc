@@ -14,6 +14,7 @@
 #include "xkit/xbus_client.h"
 #include "xserver/ipc_socket.h"
 #include "shared/protocol.h"
+#include <cstdlib>
 #include <iostream>
 #include <span>
 #include <thread>
@@ -78,7 +79,7 @@ static bool tt_set(std::shared_ptr<IpcSocket>& s, XBusClient& x,
 int main() {
     std::cout << "\033[1;36m=== TrueTone backend smoke test ===\033[0m\n";
 
-    const char* path = "/tmp/freebsdx.sock";
+    const char* path = std::getenv("XBUS_SOCKET") && *std::getenv("XBUS_SOCKET") ? std::getenv("XBUS_SOCKET") : "/tmp/freebsdx.sock";   // (a headless run's own)
     int sock = -1;
     bool connected = false;
     for (int i = 0; i < 20; ++i) {

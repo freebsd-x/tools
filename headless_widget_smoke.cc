@@ -14,6 +14,7 @@
 #include "xkit/xbus_client.h"
 #include "xserver/ipc_socket.h"
 #include "shared/protocol.h"
+#include <cstdlib>
 #include <iostream>
 #include <thread>
 #include <chrono>
@@ -117,7 +118,7 @@ int main() {
         if (sock < 0) break;
         struct sockaddr_un addr{};
         addr.sun_family = AF_UNIX;
-        std::strncpy(addr.sun_path, "/tmp/freebsdx.sock", sizeof(addr.sun_path) - 1);
+        std::strncpy(addr.sun_path, std::getenv("XBUS_SOCKET") && *std::getenv("XBUS_SOCKET") ? std::getenv("XBUS_SOCKET") : "/tmp/freebsdx.sock", sizeof(addr.sun_path) - 1);
         if (::connect(sock, (struct sockaddr*)&addr, sizeof(addr)) == 0) { connected = true; break; }
         ::close(sock);
         nap(300);

@@ -1,6 +1,7 @@
 #include "xkit/xbus_client.h"
 #include "xserver/ipc_socket.h"
 #include "shared/protocol.h"
+#include <cstdlib>
 #include <iostream>
 #include <thread>
 #include <chrono>
@@ -36,7 +37,7 @@ int main() {
     std::cout << " FreeBSD-X 1.0 RUNTIME HEALTH DIAGNOSTICS\n";
     std::cout << "====================================================\033[0m\n\n";
 
-    const char* path = "/tmp/freebsdx.sock";
+    const char* path = std::getenv("XBUS_SOCKET") && *std::getenv("XBUS_SOCKET") ? std::getenv("XBUS_SOCKET") : "/tmp/freebsdx.sock";   // (a headless run's own)
     int sock = -1;
     bool connected = false;
 
