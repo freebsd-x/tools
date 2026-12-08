@@ -1,4 +1,5 @@
-#include "xserver/seat_manager.h"
+#include "xserver/direct_seat.h"
+#include <memory>
 #include "xserver/drm_device.h"
 #include <vulkan/vulkan.h>
 #include <iostream>
@@ -70,14 +71,12 @@ int main() {
     std::cout << "====================================================\033[0m\n";
 
     // 1. SEAT CHECK
-    print_header("SEAT MANAGEMENT (seatd)");
-    auto seat_res = SeatManager::create();
-    if (!seat_res) {
-        std::cout << "[\033[1;31mFAIL\033[0m] " << seat_res.error().message() << "\n";
-        std::cout << "      -> Ensure 'seatd' is running and you are in 'video' group.\n";
-    } else {
-        auto& seat = seat_res.value();
-        std::cout << "[\033[1;32m OK \033[0m] Seat acquired successfully.\n";
+    // Direct opens: run this with the desktop stopped, as a video-group user.
+    // (The desktop gets its devices from xsessiond, which serves only it.)
+    print_header("SEAT (direct device access)");
+    {
+        auto seat = std::make_unique<DirectSeat>();
+        std::cout << "[\033[1;32m OK \033[0m] Opening devices directly (video group).\n";
 
         // 2. DRM CHECK
         print_header("DIRECT RENDERING MANAGER (DRM)");
@@ -105,7 +104,8 @@ int main() {
                 // Try to get resources
                 // DrmDevice test_dev(std::move(dev_res->fd_), seat.get(), dev_res->device_id_);
                 // In a real diag we'd probe connectors here
-                seat->closeDevice(dev_res->device_id_);
+                (void)dev_res->fd_.release();   // closeDevice() closes it
+                (void)seat->closeDevice(dev_res->device_id_);
             }
         }
     }

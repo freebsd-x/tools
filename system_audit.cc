@@ -1,6 +1,6 @@
 #include "shared/logger.h"
 #include "xserver/drm_device.h"
-#include "xserver/seat_manager.h"
+#include "xserver/direct_seat.h"
 #include "xkit/engine.h"
 #include "shared/protocol.h"
 #include <iostream>
@@ -42,9 +42,11 @@ int main() {
 
     // 2. GPU & Display Performance
     std::cout << "\n\033[1;34m2. GRAPHICS & DISPLAY\033[0m\n";
-    auto seat_res = SeatManager::create();
-    if (seat_res) {
-        auto drm_res = DrmDevice::create(*seat_res.value());
+    // Direct opens (desktop stopped, video group): the desktop's own devices
+    // come from xsessiond, which serves only the compositor.
+    {
+        DirectSeat seat;
+        auto drm_res = DrmDevice::create(seat);
         if (drm_res) {
             auto& drm = drm_res.value();
             print_metric("DRM Status", "MASTER ACQUIRED");

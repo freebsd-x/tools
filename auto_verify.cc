@@ -2,7 +2,10 @@
 #include "xkit/engine.h"
 #include "xkit/application.h"
 #include "xshell/app_discovery.h"
-#include "xserver/seat_manager.h"
+#include "xserver/xsessiond_protocol.h"
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <cstring>
 #include <iostream>
 #include <vector>
 #include <filesystem>
@@ -136,26 +139,38 @@ int main() {
 
     // 3. Gatekeeper Layer
     print_header("LAYER 3: SEAT MANAGEMENT");
-    if (!check_service("seatd")) ++failures;
-    std::cout << "Checking seatd socket... ";
-    if (access("/var/run/seatd.sock", R_OK | W_OK) == 0) {
-        std::cout << "\033[1;32mREADY\033[0m\n";
-    } else {
-        std::cout << "\033[1;31mINACCESSIBLE\033[0m"
-                     " (check seatd is running and permissions are correct)\n";
-        ++failures;
-    }
-
-    std::cout << "Initializing SeatManager via seatd... ";
+    // xsessiond is the seat (it does seatd's job): it must be running and
+    // offer devices + VT control. Hello is open to anyone; the rest only to
+    // the compositor, so this asks no more than that.
+    if (!check_service("xsessiond")) ++failures;
+    std::cout << "Asking xsessiond what it offers... ";
     {
-        auto seat_res = SeatManager::create();
-        if (seat_res) {
-            std::cout << "\033[1;32mOK\033[0m\n";
+        namespace xs = fbx::xserver::xsessiond;
+        int32_t caps = -1;
+        int fd = ::socket(AF_UNIX, SOCK_SEQPACKET, 0);
+        sockaddr_un a{}; a.sun_family = AF_UNIX;
+        std::strncpy(a.sun_path, xs::kDefaultSocketPath, sizeof(a.sun_path) - 1);
+        if (fd >= 0 && ::connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof(a)) == 0) {
+            xs::RequestHeader h{}; h.magic = xs::kMagic; h.version = xs::kVersion;
+            h.opcode = static_cast<uint16_t>(xs::Opcode::Hello); h.serial = 1;
+            xs::ReplyHeader r{};
+            if (::send(fd, &h, sizeof(h), MSG_EOR) == static_cast<ssize_t>(sizeof(h)) &&
+                ::recv(fd, &r, sizeof(r), 0) == static_cast<ssize_t>(sizeof(r)) &&
+                r.magic == xs::kMagic && r.reply == static_cast<uint16_t>(xs::Reply::Welcome))
+                caps = r.result;
+        }
+        if (fd >= 0) ::close(fd);
+        const int32_t need = xs::kCapDevice | xs::kCapVt;
+        if (caps >= 0 && (caps & need) == need) {
+            std::cout << "\033[1;32mDEVICES + VT\033[0m\n";
+        } else if (caps >= 0) {
+            std::cout << "\033[1;33mOLD VERSION\033[0m (no VT control — reinstall: "
+                         "sudo sh scripts/xsessiond-install.sh)\n";
+            ++failures;
         } else {
-            std::cout << "\033[1;31mFAILED\033[0m (Is seatd running?)\n";
+            std::cout << "\033[1;31mUNREACHABLE\033[0m (service xsessiond start)\n";
             ++failures;
         }
-        // Scope exit: SeatManager released, DRM master dropped
     }
 
     // 4. Graphics Engine Layer
