@@ -10,10 +10,54 @@
 #include <cstring>
 #include <unistd.h>
 #include <iomanip>
-#include <unistd.h>
+#include <fcntl.h>
+#include <spawn.h>
+#include <sys/wait.h>
+
+extern char** environ;
 
 namespace fs = std::filesystem;
 using namespace fbx::xshell;
+
+// Run a program with these arguments: no shell in between, so what a file name
+// or a catalog entry holds can't turn into a command. quiet: its output goes
+// nowhere. Its exit status; -1 if it couldn't be started.
+static int run(const std::vector<std::string>& args, bool quiet = false) {
+    std::vector<char*> argv;
+    for (const auto& a : args) argv.push_back(const_cast<char*>(a.c_str()));
+    argv.push_back(nullptr);
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    if (quiet) {
+        posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0);
+        posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
+    }
+    pid_t pid = -1;
+    const int rc = posix_spawnp(&pid, argv[0], &fa, nullptr, argv.data(), environ);
+    posix_spawn_file_actions_destroy(&fa);
+    if (rc != 0) return -1;
+    int status = 0;
+    while (::waitpid(pid, &status, 0) < 0)
+        if (errno != EINTR) return -1;
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+// Download url to path (fetch(1), else curl); true if it arrived.
+static bool download(const std::string& url, const fs::path& path) {
+    if (run({"fetch", "-q", "-o", path.string(), url}, true) == 0 && fs::exists(path)) return true;
+    return run({"curl", "-fsSL", "-o", path.string(), url}, true) == 0 && fs::exists(path);
+}
+
+// A private temporary folder, removed when this goes.
+struct TempDir {
+    fs::path path;
+    TempDir() {
+        std::string t = (fs::temp_directory_path() / "xpkg-XXXXXX").string();
+        if (::mkdtemp(t.data())) path = t;
+    }
+    ~TempDir() { std::error_code ec; if (!path.empty()) fs::remove_all(path, ec); }
+    explicit operator bool() const { return !path.empty(); }
+};
 
 static void print_usage() {
     std::cout << "FreeBSD-X Package Manager (xpkg) v1.3\n";
@@ -159,12 +203,8 @@ static std::pair<bool,std::string> cli_verify(const fs::path& pkg) {
         bool found = false;
         for (const auto& e : fs::directory_iterator(kdir)) {
             if (!e.is_regular_file() || e.path().extension() != ".pub") continue;
-            std::string cmd = "minisign -V -q -p '"
-                            + e.path().string()
-                            + "' -m '" + pkg.string()
-                            + "' -x '" + ms
-                            + "' 2>/dev/null";
-            if (std::system(cmd.c_str()) == 0)
+            if (run({"minisign", "-V", "-q", "-p", e.path().string(),
+                     "-m", pkg.string(), "-x", ms}, true) == 0)
                 return {true, "verified by key: " + key_label(e.path())};
             found = true; // at least one key was tried
         }
@@ -173,11 +213,118 @@ static std::pair<bool,std::string> cli_verify(const fs::path& pkg) {
     }
 
     // GPG
-    std::string cmd = "gpg --quiet --batch --verify '"
-                    + gs + "' '" + pkg.string() + "' 2>/dev/null";
-    return std::system(cmd.c_str()) == 0
+    return run({"gpg", "--quiet", "--batch", "--verify", gs, pkg.string()}, true) == 0
            ? std::make_pair(true, std::string("verified via GPG"))
            : std::make_pair(false, std::string("GPG verification failed"));
+}
+
+// The require-signed policy (xpkg signing-policy on|off).
+static bool require_signed() {
+    std::ifstream f(trust_dir() / "policy");
+    std::string line;
+    while (std::getline(f, line))
+        if (line.rfind("require_signed=", 0) == 0) return line.substr(15) == "1";
+    return false;
+}
+
+// Where an install goes: as root, the system's apps folder next to the installed
+// binaries; otherwise the user's own (~/.local/share/freebsdx/apps), which the
+// shell reads beside it. The shell finds apps when it starts.
+static fs::path install_root() {
+    if (::geteuid() == 0) return AppDiscoveryService::appsFolders().front();
+    const char* data = std::getenv("XDG_DATA_HOME");
+    const char* home = std::getenv("HOME");
+    if (data && *data) return fs::path(data) / "freebsdx" / "apps";
+    return fs::path(home ? home : ".") / ".local" / "share" / "freebsdx" / "apps";
+}
+
+// Every apps folder: the shell's, and the user's own even before the shell has
+// seen it.
+static std::vector<fs::path> all_roots() {
+    std::vector<fs::path> roots;
+    for (const auto& f : AppDiscoveryService::appsFolders()) roots.emplace_back(f);
+    const fs::path mine = install_root();
+    std::error_code ec;
+    if (fs::exists(mine, ec) &&
+        std::none_of(roots.begin(), roots.end(), [&](const fs::path& r) { return fs::equivalent(r, mine, ec); }))
+        roots.push_back(mine);
+    return roots;
+}
+
+static std::vector<AppMetadata> installed_apps() {
+    std::vector<AppMetadata> apps;
+    for (const auto& r : all_roots()) {
+        auto found = AppDiscoveryService::discoverApps(r.string());
+        apps.insert(apps.end(), found.begin(), found.end());
+    }
+    return apps;
+}
+
+// Install a .xapp folder or a .xpkg archive into the apps folder. An archive is
+// checked against the signing policy first. 0 when installed.
+static int install_from(const fs::path& src) {
+    TempDir tmp;
+    fs::path bundle;
+    if (src.extension() == ".xpkg") {
+        if (!fs::is_regular_file(src)) { std::cerr << "Error: file not found: " << src << "\n"; return 1; }
+        if (require_signed()) {
+            auto [ok, msg] = cli_verify(src);
+            if (!ok) {
+                std::cerr << "Error: " << src.filename().string() << " isn't signed by a trusted key ("
+                          << msg << "), and signing-policy is on\n";
+                return 1;
+            }
+            std::cout << "Signature: " << msg << "\n";
+        }
+        if (!tmp) { std::cerr << "Error: could not create a temporary folder\n"; return 1; }
+        // bsdtar refuses absolute paths and ".." in an archive by default.
+        if (run({"tar", "-xzf", src.string(), "-C", tmp.path.string()}) != 0) {
+            std::cerr << "Error: extraction failed\n"; return 1;
+        }
+        for (const auto& e : fs::directory_iterator(tmp.path))
+            if (e.is_directory() && e.path().extension() == ".xapp") { bundle = e.path(); break; }
+        if (bundle.empty()) { std::cerr << "Error: no .xapp bundle found inside archive\n"; return 1; }
+    } else if (fs::is_directory(src) && src.extension() == ".xapp") {
+        bundle = src;
+    } else {
+        std::cerr << "Error: source must be a .xpkg file or .xapp directory\n";
+        return 1;
+    }
+
+    std::string name, id, version, exec;
+    if (!read_manifest(bundle, name, id, version, exec)) {
+        std::cerr << "Error: invalid or missing manifest.json in " << bundle.filename().string()
+                  << " (it needs \"name\" and \"identifier\")\n";
+        return 1;
+    }
+    // A link in a bundle could point anywhere once it is installed.
+    for (const auto& e : fs::recursive_directory_iterator(bundle))
+        if (e.is_symlink()) {
+            std::cerr << "Error: the bundle holds a symbolic link (" << e.path().lexically_relative(bundle).string()
+                      << "); bundles may hold only files and folders\n";
+            return 1;
+        }
+    if (exec.empty() || !fs::is_regular_file(bundle / exec))
+        std::cerr << "Warning: \"executable\" (" << exec << ") isn't a file in the bundle: the launcher won't list it\n";
+
+    const fs::path root = install_root();
+    std::error_code ec;
+    fs::create_directories(root, ec);
+    const fs::path dest = root / bundle.filename();
+    try {
+        if (fs::exists(dest)) {
+            std::cout << "Updating " << name << "…\n";
+            fs::remove_all(dest);
+        } else {
+            std::cout << "Installing " << name << " v" << version << "…\n";
+        }
+        fs::copy(bundle, dest, fs::copy_options::recursive);
+    } catch (const std::exception& ex) {
+        std::cerr << "Error: " << ex.what() << "\n"; return 1;
+    }
+    std::cout << "Done → " << dest.string() << "\n"
+              << "It appears in the launcher when the desktop next starts (fbx-session restart).\n";
+    return 0;
 }
 
 int main(int argc, char* argv[]) {
@@ -187,115 +334,40 @@ int main(int argc, char* argv[]) {
 
     std::string command = argv[1];
 
-    // Resolve apps root: prefer /usr/local/apps, fall back to ./apps or ../apps
-    std::string apps_root = "/usr/local/apps";
-    if (!fs::exists(apps_root)) {
-        apps_root = fs::exists("./apps") ? "./apps" : "../apps";
-    }
-
-    AppDiscoveryService discovery;
-
     // ── list ─────────────────────────────────────────────────────────────────
     if (command == "list") {
-        auto apps = discovery.discoverApps(apps_root);
+        auto apps = installed_apps();
         if (apps.empty()) {
-            std::cout << "No apps installed in " << apps_root << "\n";
+            std::cout << "No apps installed\n";
             return 0;
         }
-        std::cout << "Installed apps in " << apps_root << ":\n";
+        std::cout << "Installed apps:\n";
         for (const auto& app : apps) {
             std::cout << "  " << app.name
                       << " [" << app.identifier << "]"
-                      << " v" << app.version << "\n";
+                      << " v" << app.version << "  " << app.bundle_path << "\n";
         }
     }
 
     // ── install ───────────────────────────────────────────────────────────────
     else if (command == "install") {
         if (argc < 3) { std::cerr << "Error: missing path\n"; return 1; }
-        fs::path src(argv[2]);
-
-        // .xpkg archive
-        if (src.extension() == ".xpkg") {
-            if (!fs::exists(src)) {
-                std::cerr << "Error: file not found: " << src << "\n"; return 1;
-            }
-
-            // Extract to a temp directory
-            char tmp_buf[] = "/tmp/xpkg-XXXXXX";
-            if (!mkdtemp(tmp_buf)) {
-                std::cerr << "Error: could not create temp dir\n"; return 1;
-            }
-            std::string tmp_dir = tmp_buf;
-
-            std::string cmd = "tar -xzf '" + src.string() + "' -C '" + tmp_dir + "'";
-            if (std::system(cmd.c_str()) != 0) {
-                std::cerr << "Error: extraction failed\n";
-                fs::remove_all(tmp_dir);
-                return 1;
-            }
-
-            // Find .xapp inside extracted dir
-            fs::path bundle;
-            for (const auto& e : fs::directory_iterator(tmp_dir)) {
-                if (e.is_directory() && e.path().extension() == ".xapp") {
-                    bundle = e.path(); break;
-                }
-            }
-            if (bundle.empty()) {
-                std::cerr << "Error: no .xapp bundle found inside archive\n";
-                fs::remove_all(tmp_dir); return 1;
-            }
-
-            std::string name, id, version, exec;
-            if (!read_manifest(bundle, name, id, version, exec)) {
-                std::cerr << "Error: invalid or missing manifest.json\n";
-                fs::remove_all(tmp_dir); return 1;
-            }
-
-            fs::path dest = fs::path(apps_root) / bundle.filename();
-            if (fs::exists(dest)) {
-                std::cout << "Updating " << name << "…\n";
-                fs::remove_all(dest);
-            } else {
-                std::cout << "Installing " << name << " v" << version << "…\n";
-            }
-            fs::copy(bundle, dest, fs::copy_options::recursive);
-            fs::remove_all(tmp_dir);
-            std::cout << "Done → " << dest << "\n";
-
-        // .xapp directory
-        } else if (fs::is_directory(src) && src.extension() == ".xapp") {
-            std::string name, id, version, exec;
-            if (!read_manifest(src, name, id, version, exec)) {
-                std::cerr << "Error: invalid or missing manifest.json in " << src << "\n";
-                return 1;
-            }
-            fs::path dest = fs::path(apps_root) / src.filename();
-            if (fs::exists(dest)) {
-                std::cout << "Updating " << name << "…\n";
-                fs::remove_all(dest);
-            } else {
-                std::cout << "Installing " << name << " v" << version << "…\n";
-            }
-            fs::copy(src, dest, fs::copy_options::recursive);
-            std::cout << "Done → " << dest << "\n";
-        } else {
-            std::cerr << "Error: source must be a .xpkg file or .xapp directory\n";
-            return 1;
-        }
+        return install_from(argv[2]);
     }
 
     // ── uninstall ─────────────────────────────────────────────────────────────
     else if (command == "uninstall") {
         if (argc < 3) { std::cerr << "Error: missing identifier\n"; return 1; }
         std::string target_id = argv[2];
-        auto apps = discovery.discoverApps(apps_root);
         bool found = false;
-        for (const auto& app : apps) {
+        for (const auto& app : installed_apps()) {
             if (app.identifier == target_id) {
                 std::cout << "Removing " << app.name << "…\n";
-                fs::remove_all(app.bundle_path);
+                try {
+                    fs::remove_all(app.bundle_path);
+                } catch (const std::exception& ex) {
+                    std::cerr << "Error: " << ex.what() << " (a system app needs root)\n"; return 1;
+                }
                 std::cout << "Done.\n";
                 found = true; break;
             }
@@ -331,10 +403,8 @@ int main(int argc, char* argv[]) {
 
         // tar -czf output.xpkg -C <parent> <dirname>
         fs::path parent = src.parent_path().empty() ? "." : src.parent_path();
-        std::string cmd = "tar -czf '" + out_name + "' -C '" + parent.string()
-                        + "' '" + src.filename().string() + "'";
         std::cout << "Packing " << name << " v" << version << " → " << out_name << "\n";
-        if (std::system(cmd.c_str()) != 0) {
+        if (run({"tar", "-czf", out_name, "-C", parent.string(), src.filename().string()}) != 0) {
             std::cerr << "Error: tar failed\n"; return 1;
         }
         std::cout << "Done.\n";
@@ -352,25 +422,19 @@ int main(int argc, char* argv[]) {
 
         if (p.extension() == ".xpkg" && fs::exists(p)) {
             // Extract just the manifest
-            char tmp_buf[] = "/tmp/xpkg-info-XXXXXX";
-            if (!mkdtemp(tmp_buf)) { std::cerr << "Error: temp dir failed\n"; return 1; }
-            std::string tmp_dir = tmp_buf;
-            std::string cmd = "tar -xzf '" + p.string() + "' -C '" + tmp_dir
-                            + "' --include='*/manifest.json' 2>/dev/null || "
-                              "tar -xzf '" + p.string() + "' -C '" + tmp_dir + "'";
-            std::system(cmd.c_str());
-            for (const auto& e : fs::directory_iterator(tmp_dir)) {
+            TempDir tmp;
+            if (!tmp) { std::cerr << "Error: temp dir failed\n"; return 1; }
+            (void)run({"tar", "-xzf", p.string(), "-C", tmp.path.string(), "--include=*/manifest.json"}, true);
+            for (const auto& e : fs::directory_iterator(tmp.path)) {
                 if (e.is_directory() && e.path().extension() == ".xapp") {
                     found = read_manifest(e.path(), name, id, version, exec); break;
                 }
             }
-            fs::remove_all(tmp_dir);
         } else if (fs::is_directory(p) && p.extension() == ".xapp") {
             found = read_manifest(p, name, id, version, exec);
         } else {
             // Search by identifier in installed apps
-            auto apps = discovery.discoverApps(apps_root);
-            for (const auto& app : apps) {
+            for (const auto& app : installed_apps()) {
                 if (app.identifier == arg) {
                     name = app.name; id = app.identifier;
                     version = app.version; exec = app.executable_path;
@@ -397,7 +461,7 @@ int main(int argc, char* argv[]) {
         std::transform(query_lower.begin(), query_lower.end(),
                        query_lower.begin(), ::tolower);
 
-        auto apps = discovery.discoverApps(apps_root);
+        auto apps = installed_apps();
         bool any = false;
         for (const auto& app : apps) {
             std::string name_lower = app.name;
@@ -419,10 +483,9 @@ int main(int argc, char* argv[]) {
     else if (command == "update") {
         auto cache = catalog_cache_path();
         std::cout << "Fetching catalog from " << kCatalogUrl << "...\n";
-        std::string cmd = "fetch -q -o \"" + cache.string() + "\" " + kCatalogUrl
-                        + " 2>/dev/null || curl -s -o \"" + cache.string() + "\" " + kCatalogUrl;
-        int ret = std::system(cmd.c_str());
-        if (ret == 0 && fs::exists(cache)) {
+        const fs::path part = cache.string() + ".part";
+        std::error_code ec;
+        if (download(kCatalogUrl, part) && (fs::rename(part, cache, ec), !ec)) {
             auto entries = load_catalog();
             std::cout << "Catalog updated: " << entries.size() << " packages available.\n";
             return 0;
@@ -503,21 +566,19 @@ int main(int argc, char* argv[]) {
         std::cout << "Downloading " << found->name << " v" << found->version
                   << " (" << found->size_kb << " KB)...\n";
 
-        std::string tmp = "/tmp/xpkg-" + found->identifier + ".xpkg";
-        std::string dl_cmd = "fetch -q -o \"" + tmp + "\" \"" + found->download_url + "\""
-                           + " 2>/dev/null || curl -s -o \"" + tmp + "\" \"" + found->download_url + "\"";
-        if (std::system(dl_cmd.c_str()) != 0 || !fs::exists(tmp)) {
-            std::cerr << "Download failed.\n"; return 1;
+        const std::string& url = found->download_url;
+        if (url.rfind("https://", 0) != 0) {
+            std::cerr << "Refusing a download that isn't https: " << url << "\n"; return 1;
         }
+        TempDir tmp;
+        if (!tmp) { std::cerr << "Error: temp dir failed\n"; return 1; }
+        // (The file's name is ours, not the catalog's.)
+        const fs::path pkg = tmp.path / "download.xpkg";
+        if (!download(url, pkg)) { std::cerr << "Download failed.\n"; return 1; }
+        (void)download(url + ".minisig", tmp.path / "download.xpkg.minisig");   // when there is one
 
         std::cout << "Installing...\n";
-        // Exec ourselves with the install subcommand for the downloaded archive
-        execl("/proc/self/exe", "xpkg", "install", tmp.c_str(), nullptr);
-        // Fallback if /proc/self/exe not available
-        std::string install_cmd = "xpkg install \"" + tmp + "\"";
-        int ret = std::system(install_cmd.c_str());
-        fs::remove(tmp);
-        return ret == 0 ? 0 : 1;
+        return install_from(pkg);
     }
 
     // ── sign ──────────────────────────────────────────────────────────────────
@@ -535,10 +596,8 @@ int main(int argc, char* argv[]) {
             std::cerr << "Error: secret key not found: " << seckey << "\n"; return 1;
         }
 
-        std::string cmd = "minisign -S -s '" + seckey
-                        + "' -m '" + pkg.string() + "'";
         std::cout << "Signing " << pkg.filename().string() << "…\n";
-        if (std::system(cmd.c_str()) != 0) {
+        if (run({"minisign", "-S", "-s", seckey, "-m", pkg.string()}) != 0) {
             std::cerr << "Error: minisign failed. Is minisign installed? (pkg install minisign)\n";
             return 1;
         }
@@ -592,8 +651,7 @@ int main(int argc, char* argv[]) {
 
         // For GPG keys also import into keyring
         if (!is_ms) {
-            std::string cmd = "gpg --import '" + src.string() + "' 2>/dev/null";
-            std::system(cmd.c_str());
+            (void)run({"gpg", "--import", src.string()}, true);
         }
 
         std::cout << "Key trusted: " << key_label(dest) << "\n";
