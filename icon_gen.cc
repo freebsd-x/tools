@@ -98,6 +98,7 @@ int main() {
         {"Calculator",  "calculator",  "Calculator",       "#00aa55", "M45 30 L55 30 L55 45 L70 45 L70 55 L55 55 L55 70 L45 70 L45 55 L30 55 L30 45 L45 45 Z", {kUI}, {}},
         {"Calendar",    "calendar",    "Calendar",         "#e8453c", "M28 32 H72 V40 H28 Z M28 44 H72 V72 H28 Z M36 50 H44 V58 H36 Z M56 50 H64 V58 H56 Z", {kUI}, {}},
         {"Camera",      "camera",      "Camera",           "#444444", "M30 40 H42 L46 34 H54 L58 40 H70 V68 H30 Z M50 46 A10 10 0 1 1 50 66 A10 10 0 1 1 50 46 Z", {kUI}, {}},
+        {"Clock",       "clock",       "Clock",            "#37474f", "M50 24 A26 26 0 1 0 50 76 A26 26 0 1 0 50 24 Z M50 31 A19 19 0 1 1 50 69 A19 19 0 1 1 50 31 Z M47 36 H53 V48 L62 54 L59 59 L47 52 Z", {kUI}, {}},
         {"ColorPicker", "colorpicker", "Color Picker",     "#9c27b0", "M58 28 L72 42 L46 68 L32 68 L32 54 Z M30 72 H56 V76 H30 Z", {kUI}, {}},
         {"Contacts",    "contacts",    "Contacts",         "#0097a7", "M50 30 A11 11 0 1 1 50 52 A11 11 0 1 1 50 30 Z M28 74 A22 18 0 0 1 72 74 Z", {kUI}, {}},
         {"DemoApp",     "demoapp",     "DemoApp",          "#0078d7", "M50 20 L60 40 L80 40 L65 55 L70 75 L50 65 L30 75 L35 55 L20 40 L40 40 Z", {kUI}, {}},
