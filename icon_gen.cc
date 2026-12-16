@@ -106,7 +106,6 @@ int main() {
         {"FontManager", "fontmanager", "Font Manager",     "#5d4037", "M38 72 L50 30 L62 72 H54 L50 58 L46 72 Z M44 52 H56 V58 H44 Z", {kUI}, {}},
         {"GpuDemo",     "gpudemo",     "GPU Demo",         "#388e3c", "M32 36 H68 V64 H32 Z M40 44 H60 V56 H40 Z M26 46 H32 V54 H26 Z M68 46 H74 V54 H68 Z", {kUI}, {}},
         {"ImageViewer", "imageviewer", "Image Viewer",     "#ff7043", "M28 32 H72 V68 H28 Z M38 44 A5 5 0 1 1 38 54 A5 5 0 1 1 38 44 Z M34 64 L48 50 L58 60 L66 52 L66 64 Z", {kUI}, {"image/png","image/jpeg","image/gif","image/webp","image/svg+xml","image/bmp"}},
-        {"Installer",   "installer",   "System Installer", "#455a64", "M50 28 L58 48 H42 Z M44 48 H56 V62 H44 Z M34 68 H66 V74 H34 Z", {kUI, kStorage}, {}},
         {"Mail",        "mail",        "Mail",             "#1e88e5", "M28 34 H72 V66 H28 Z M28 34 L50 52 L72 34", {kUI}, {}},
         {"Maps",        "maps",        "Maps",             "#43a047", "M50 26 A16 16 0 0 1 66 42 C66 58 50 76 50 76 C50 76 34 58 34 42 A16 16 0 0 1 50 26 Z M50 36 A6 6 0 1 1 50 48 A6 6 0 1 1 50 36 Z", {kUI}, {}},
         {"MusicPlayer", "musicplayer", "Music",            "#ab47bc", "M44 30 L70 26 V60 A8 8 0 1 1 62 52 V38 L52 40 V66 A8 8 0 1 1 44 58 Z", {kUI}, {"audio/mpeg","audio/flac","audio/wav","audio/ogg"}},
