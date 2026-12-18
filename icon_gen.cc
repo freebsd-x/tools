@@ -118,6 +118,7 @@ int main() {
         {"TextEditor",  "texteditor",  "Text Editor",      "#3949ab", "M34 28 H58 L68 38 V72 H34 Z M42 46 H60 V50 H42 Z M42 54 H60 V58 H42 Z M42 62 H54 V66 H42 Z", {kUI},
             {"text/plain","text/markdown","text/html","text/css","text/javascript","text/x-c++","text/x-c","text/x-python","text/x-rust","text/x-go","application/json","application/xml","application/x-sh"}},
         {"VideoPlayer", "videoplayer", "Video",            "#d81b60", "M30 34 H70 V66 H30 Z M44 44 L60 50 L44 56 Z", {kUI}, {"video/mp4","video/x-matroska","video/webm"}},
+        {"Welcome",     "welcome",     "Welcome",          "#00897b", "M50 24 L56 44 L76 50 L56 56 L50 76 L44 56 L24 50 L44 44 Z M70 26 L72 32 L78 34 L72 36 L70 42 L68 36 L62 34 L68 32 Z", {kUI}, {}},
         {"Weather",     "weather",     "Weather",          "#039be5", "M40 54 A10 10 0 0 1 44 36 A12 12 0 0 1 66 44 A9 9 0 0 1 64 62 H42 A9 9 0 0 1 40 54 Z", {kUI}, {}},
     };
 
