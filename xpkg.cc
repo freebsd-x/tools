@@ -251,6 +251,23 @@ static std::vector<fs::path> all_roots() {
     return roots;
 }
 
+// A source tree's apps: a bundle that is a checkout (it holds .git), or an apps
+// folder that is in one or holds one. xpkg never installs into, replaces or
+// removes those. (Only these two levels: a home folder kept in git is fine.)
+static bool is_checkout(const fs::path& bundle) {
+    std::error_code ec;
+    return fs::exists(bundle / ".git", ec);
+}
+static bool in_source_tree(const fs::path& apps_root) {
+    std::error_code ec;
+    const fs::path abs = fs::absolute(apps_root, ec).lexically_normal();
+    if (fs::exists(abs / ".git", ec) || fs::exists(abs.parent_path() / ".git", ec)) return true;
+    // A workspace whose apps are each their own repository (apps/Notes.xapp/.git).
+    for (fs::directory_iterator it(abs, ec), end; !ec && it != end; it.increment(ec))
+        if (is_checkout(it->path())) return true;
+    return false;
+}
+
 static std::vector<AppMetadata> installed_apps() {
     std::vector<AppMetadata> apps;
     for (const auto& r : all_roots()) {
@@ -308,11 +325,20 @@ static int install_from(const fs::path& src) {
         std::cerr << "Warning: \"executable\" (" << exec << ") isn't a file in the bundle: the launcher won't list it\n";
 
     const fs::path root = install_root();
+    if (in_source_tree(root)) {
+        std::cerr << "Error: " << fs::absolute(root).lexically_normal().string()
+                  << " is in a source tree: xpkg won't install into it\n";
+        return 1;
+    }
     std::error_code ec;
     fs::create_directories(root, ec);
     const fs::path dest = root / bundle.filename();
     try {
         if (fs::exists(dest)) {
+            if (is_checkout(dest)) {
+                std::cerr << "Error: " << dest.string() << " is a source checkout (it holds .git); not replacing it\n";
+                return 1;
+            }
             std::cout << "Updating " << name << "…\n";
             fs::remove_all(dest);
         } else {
@@ -358,21 +384,44 @@ int main(int argc, char* argv[]) {
     // ── uninstall ─────────────────────────────────────────────────────────────
     else if (command == "uninstall") {
         if (argc < 3) { std::cerr << "Error: missing identifier\n"; return 1; }
+        // Only where xpkg installs (the user's folder, or the system's as root),
+        // never another apps folder it can see, such as a source tree's ./apps.
         std::string target_id = argv[2];
+        const fs::path root = install_root();
+        const fs::path root_abs = fs::absolute(root).lexically_normal();
+        std::error_code ec;
+        const auto mine = fs::exists(root, ec) && !in_source_tree(root)
+                              ? AppDiscoveryService::discoverApps(root.string()) : std::vector<AppMetadata>{};
         bool found = false;
-        for (const auto& app : installed_apps()) {
-            if (app.identifier == target_id) {
-                std::cout << "Removing " << app.name << "…\n";
-                try {
-                    fs::remove_all(app.bundle_path);
-                } catch (const std::exception& ex) {
-                    std::cerr << "Error: " << ex.what() << " (a system app needs root)\n"; return 1;
-                }
-                std::cout << "Done.\n";
-                found = true; break;
+        for (const auto& app : mine) {
+            if (app.identifier != target_id) continue;
+            const fs::path bundle = fs::absolute(app.bundle_path).lexically_normal();
+            if (fs::is_symlink(app.bundle_path, ec) || bundle.parent_path() != root_abs ||
+                bundle.extension() != ".xapp" || is_checkout(bundle)) {
+                std::cerr << "Error: " << bundle.string() << " isn't an installed app bundle: not removed\n";
+                return 1;
             }
+            std::cout << "Removing " << app.name << " (" << bundle.string() << ")…\n";
+            try {
+                fs::remove_all(bundle);
+            } catch (const std::exception& ex) {
+                std::cerr << "Error: " << ex.what() << " (a system app needs root)\n"; return 1;
+            }
+            std::cout << "Done.\n";
+            found = true;
+            break;
         }
         if (!found) {
+            for (const auto& app : installed_apps())   // the desktop sees it elsewhere
+                if (app.identifier == target_id) {
+                    std::cerr << "Error: " << app.name << " is in "
+                              << fs::absolute(app.bundle_path).lexically_normal().string()
+                              << ", not in the folder xpkg installs to (" << root_abs.string() << "): not removed"
+                              << (::geteuid() != 0 && !is_checkout(app.bundle_path) &&
+                                          !in_source_tree(fs::path(app.bundle_path).parent_path())
+                                      ? " (a system app needs root)" : "") << "\n";
+                    return 1;
+                }
             std::cerr << "Error: no app with identifier '" << target_id << "'\n";
             return 1;
         }
