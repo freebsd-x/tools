@@ -19,7 +19,11 @@ LOG=/tmp/freebsdx-check.log
 fail=0
 FB=""
 
-cleanup() { [ -n "$FB" ] && kill -TERM "$FB" 2>/dev/null; rm -f /tmp/freebsdx.sock; }
+# Its own socket: never the desktop's (/tmp/freebsdx.sock), which a running desktop
+# is listening on. The compositor and every smoke test take $XBUS_SOCKET.
+XBUS_SOCKET="/tmp/fbx-check-$$.sock"
+export XBUS_SOCKET
+cleanup() { [ -n "$FB" ] && kill -TERM "$FB" 2>/dev/null; rm -f "$XBUS_SOCKET"; }
 trap cleanup EXIT INT TERM
 
 hdr() { printf '\n\033[1;36m== %s ==\033[0m\n' "$1"; }
@@ -35,7 +39,7 @@ if ! meson test -C "$BUILD" --suite unit --print-errorlogs; then
 fi
 
 hdr "Smoke tests (headless compositor)"
-rm -f /tmp/freebsdx.sock
+rm -f "$XBUS_SOCKET"
 # Launch from inside $BUILD: the compositor loads its SPIR-V shaders from
 # "freebsdx.p/*.spv" relative to CWD, so a wrong CWD leaves graphics_pipeline_
 # null and no textured surface can be drawn (the gui-smoke test needs this).
