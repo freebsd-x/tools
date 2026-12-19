@@ -188,8 +188,40 @@ int main() {
               << info.width_ << "," << info.height_ << ")  "
               << (clamp_ok ? "\033[1;32mPASS\033[0m" : "\033[1;31mFAIL\033[0m") << "\n";
 
-    // 3. A client cursor-shape request is recorded and observable (the exact
-    //    com.freebsdx.Input path xkit uses), for several shapes across the enum.
+    // 3. Our window first. Only the client whose window is under the pointer sets the
+    //    cursor (a shape from any other is dropped: the shell's crosshair, asked for over
+    //    the desktop, once stayed on the taskbar). The compositor sizes app windows itself
+    //    (SurfaceReady) and opens them centred (WindowStack::addWindow: x = max(24, (W-w)/2),
+    //    y = max(48, (H-h)/2)).
+    create_window(cs, /*id=*/1, 400, 300);
+    settle();
+    float cx, cy;   // get_pointer drains the socket, which also reads SurfaceReady
+    if (!get_pointer(cs, xbus, cx, cy)) { std::cout << "\033[1;31mFAIL\033[0m: GetPointer timed out\n"; return 1; }
+    if (g_ready_w <= 0.0f) { std::cout << "\033[1;31mFAIL\033[0m: no SurfaceReady for the window\n"; return 1; }
+    const float kWinW = g_ready_w, kWinH = g_ready_h;
+    const float win_x = std::max(24.0f, (static_cast<float>(info.width_)  - kWinW) * 0.5f);
+    const float win_y = std::max(48.0f, (static_cast<float>(info.height_) - kWinH) * 0.5f);
+    const auto move_to = [&](float x, float y) {
+        float px = 0, py = 0;
+        get_pointer(cs, xbus, px, py);
+        inject_move(xbus, static_cast<int>(x - px), static_cast<int>(y - py));
+        settle();
+    };
+    const float desk_x = 10.0f, desk_y = static_cast<float>(info.height_) - 10.0f;   // clear of the window
+
+    // 3a. Over the bare desktop, not ours: the shape asked for is dropped.
+    move_to(desk_x, desk_y);
+    set_cursor_shape(xbus, 8);   // crosshair
+    settle();
+    uint32_t not_ours = 0;
+    if (!get_cursor_shape(cs, xbus, not_ours)) { std::cout << "\033[1;31mFAIL\033[0m: GetCursorShape timed out\n"; return 1; }
+    const bool owner_ok = not_ours == 1;
+    std::cout << "  not ours: crosshair(8) asked over the desktop -> " << not_ours << " (stays arrow)  "
+              << (owner_ok ? "\033[1;32mPASS\033[0m" : "\033[1;31mFAIL\033[0m") << "\n";
+
+    // 3b. Over our window: a shape asked for is recorded and observable (through the
+    //     com.freebsdx.Input path xkit uses), for several shapes across the enum.
+    move_to(win_x + kWinW / 2, win_y + kWinH / 2);
     struct { uint32_t shape; const char* name; } cases[] = {
         {9, "text"}, {17, "grabbing"}, {23, "se_resize"}, {1, "default"},
     };
@@ -207,14 +239,13 @@ int main() {
                   << (ok ? "\033[1;32mPASS\033[0m" : "\033[1;31mFAIL\033[0m") << "\n";
     }
 
-    // 4. Injected motion runs the SAME server-side hover arbitration as real
-    //    input (input-path unification): a server-owned cursor (17..31) with no
-    //    edge/DnD under the pointer is released to the arrow on the next motion.
-    //    Before unification, injected motion bypassed this and the shape stuck.
+    // 4. Injected motion runs the SAME server-side hover arbitration as real input: a
+    //    server-owned cursor (17..31) with no edge or DnD under the pointer is released to
+    //    the arrow on the next motion.
     set_cursor_shape(xbus, 23);  // se_resize (in the server-owned range)
     settle();
     uint32_t before = 0; get_cursor_shape(cs, xbus, before);
-    inject_move(xbus, 3, 0);
+    inject_move(xbus, 3, 0);     // (still well inside the window)
     settle();
     uint32_t after = 0; get_cursor_shape(cs, xbus, after);
     bool arb_ok = (before == 23) && (after == 1);
@@ -222,48 +253,22 @@ int main() {
               << "  (released to arrow)  "
               << (arb_ok ? "\033[1;32mPASS\033[0m" : "\033[1;31mFAIL\033[0m") << "\n";
 
-    // 4b. Stuck-cursor regression: a client cursor in the 2..11 range (here an
-    //     I-beam) left set over the BARE desktop must revert to the arrow. The
-    //     server used to only release the 12..14 / 17..31 ranges on motion, so
-    //     an app's I-beam/hand/wait cursor stayed stuck on the empty desktop.
-    //     Runs before any window exists, so bodyHitTest finds no surface under
-    //     the pointer. (settle() only drains — it never moves — so the shape the
-    //     client set survives until the next inject_move.)
-    inject_move(xbus, 600, 400);  // settle over the bare desktop, clear of surfaces
-    settle();
-    inject_move(xbus, 4, 4);
-    settle();
-    set_cursor_shape(xbus, 9);    // client sets text/I-beam, bypassing arbitration
+    // 4b. Stuck-cursor regression: an app's I-beam (2..11) must not stay once the pointer
+    //     is over the bare desktop.
+    set_cursor_shape(xbus, 9);
     settle();
     uint32_t stuck_before = 0; get_cursor_shape(cs, xbus, stuck_before);
-    inject_move(xbus, 3, 3);      // move again, still on the bare desktop (no crossing)
-    settle();
+    move_to(desk_x, desk_y);
     uint32_t stuck_after = 0; get_cursor_shape(cs, xbus, stuck_after);
     bool stuck_ok = (stuck_before == 9) && (stuck_after == 1);
-    std::cout << "  desktop revert: text(9) then move on bare desktop -> " << stuck_after
+    std::cout << "  desktop revert: text(9), then onto the bare desktop -> " << stuck_after
               << "  (reverts to arrow)  "
               << (stuck_ok ? "\033[1;32mPASS\033[0m" : "\033[1;31mFAIL\033[0m") << "\n";
 
-    // 5. Windowed server-side hover: create a window and move the cursor onto
-    //    its bottom resize edge; the unified injected-input path must drive the
-    //    s_resize cursor (22). This exercises the full loop — surface
-    //    registration → injected hover → resizeHitTest → arbitration —
-    //    headless, the increment the input-path unification unblocked.
-    //    The compositor sizes app windows itself (reported in SurfaceReady) and
-    //    opens them centred (WindowStack::addWindow: x = max(24, (W-w)/2),
-    //    y = max(48, (H-h)/2)). The test used to assume its requested 400x300
-    //    at the old top-left spot (50,78) and missed the window's edges.
-    create_window(cs, /*id=*/1, 400, 300);
-    settle();
-    float cx, cy;   // get_pointer drains the socket, which also reads SurfaceReady
-    if (!get_pointer(cs, xbus, cx, cy)) { std::cout << "\033[1;31mFAIL\033[0m: GetPointer timed out\n"; return 1; }
-    if (g_ready_w <= 0.0f) { std::cout << "\033[1;31mFAIL\033[0m: no SurfaceReady for the window\n"; return 1; }
-    const float kWinW = g_ready_w, kWinH = g_ready_h;
-    const float win_x = std::max(24.0f, (static_cast<float>(info.width_)  - kWinW) * 0.5f);
-    const float win_y = std::max(48.0f, (static_cast<float>(info.height_) - kWinH) * 0.5f);
-    // The bottom edge, at an x inside the window.
-    inject_move(xbus, static_cast<int>(win_x + kWinW / 2 - cx), static_cast<int>(win_y + kWinH - cy));
-    settle();
+    // 5. Windowed server-side hover: on the window's bottom resize edge the injected-input
+    //    path drives the s_resize cursor (22): surface registration, injected hover,
+    //    resizeHitTest and arbitration, headless.
+    move_to(win_x + kWinW / 2, win_y + kWinH);
     uint32_t edge_shape = 0;
     if (!get_cursor_shape(cs, xbus, edge_shape)) { std::cout << "\033[1;31mFAIL\033[0m: GetCursorShape timed out\n"; return 1; }
     bool hover_ok = (edge_shape == 22);  // s_resize
@@ -293,7 +298,7 @@ int main() {
               << s_copy << " (copy 12), off-target=" << s_nodrop << " (no_drop 14)  "
               << (dnd_ok ? "\033[1;32mPASS\033[0m" : "\033[1;31mFAIL\033[0m") << "\n";
 
-    const bool all_ok = move_ok && clamp_ok && shape_ok && arb_ok && stuck_ok && hover_ok && dnd_ok;
+    const bool all_ok = move_ok && clamp_ok && owner_ok && shape_ok && arb_ok && stuck_ok && hover_ok && dnd_ok;
     std::cout << (all_ok ? "\033[1;32m=== headless input smoke: PASS ===\033[0m\n"
                          : "\033[1;31m=== headless input smoke: FAIL ===\033[0m\n");
     return all_ok ? 0 : 1;
