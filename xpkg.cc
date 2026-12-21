@@ -349,7 +349,7 @@ static int install_from(const fs::path& src) {
         std::cerr << "Error: " << ex.what() << "\n"; return 1;
     }
     std::cout << "Done → " << dest.string() << "\n"
-              << "It appears in the launcher when the desktop next starts (fbx-session restart).\n";
+              << "It appears in the launcher when the desktop next starts (xsession restart).\n";
     return 0;
 }
 
