@@ -1,7 +1,7 @@
 // xcrash-collect — group and summarize FreeBSD-X crash spool files.
 //
 // The crash handler (core/xserver/src/crash_handler.cc) writes one file per
-// crash to ~/.freebsdx/crashes/<proc>-<pid>.crash:
+// crash to the desktop folder's crashes/<proc>-<pid>.crash (shared/app_data.h):
 //
 //     === FreeBSD-X crash: SIGSEGV @ 0x0000... ===
 //     0x.... <symbol+0xNN> at /path/to/binary
@@ -13,10 +13,12 @@
 // a count and last-seen, instead of N noisy files.
 //
 // Usage:
-//   xcrash-collect [dir]        summarize (default ~/.freebsdx/crashes)
+//   xcrash-collect [dir]        summarize (default: the desktop folder's crashes)
 //   xcrash-collect --json [dir] machine-readable output (for the crash UI)
 //   xcrash-collect --clear [dir]delete all .crash files after summarizing
 //   xcrash-collect --top N      frames used for the signature (default 5)
+
+#include "shared/app_data.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -151,10 +153,7 @@ int main(int argc, char** argv) {
         else if (!a.empty() && a[0] != '-') dir = a;
         else { std::fprintf(stderr, "unknown arg: %s\n", a.c_str()); return 2; }
     }
-    if (dir.empty()) {
-        const char* home = std::getenv("HOME");
-        dir = std::string(home ? home : ".") + "/.freebsdx/crashes";
-    }
+    if (dir.empty()) dir = fbx::shared::appdata::desktop("crashes");
 
     std::vector<fs::path> files;
     std::error_code ec;
