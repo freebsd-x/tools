@@ -112,6 +112,7 @@ int main() {
         {"MusicPlayer", "musicplayer", "Music",            "#ab47bc", "M44 30 L70 26 V60 A8 8 0 1 1 62 52 V38 L52 40 V66 A8 8 0 1 1 44 58 Z", {kUI}, {"audio/mpeg","audio/flac","audio/wav","audio/ogg"}},
         {"Notes",       "notes",       "Notes",            "#f9a825", "M32 28 H68 V72 H32 Z M40 40 H60 V44 H40 Z M40 50 H60 V54 H40 Z M40 60 H52 V64 H40 Z", {kUI}, {}},
         {"PDFViewer",   "pdfviewer",   "PDF Viewer",       "#c62828", "M34 28 H58 L68 38 V72 H34 Z M42 50 H58 V54 H42 Z M42 58 H58 V62 H42 Z", {kUI}, {"application/pdf"}},
+        {"Scene3D",     "scene3d",     "3D Demo",          "#5b4bd6", "M50 24 L73 37 L50 50 L27 37 Z M25 41 L48 54 V79 L25 66 Z M75 41 L52 54 V79 L75 66 Z", {kUI}, {}},
         {"Settings",    "settings",    "System Settings",  "#4a4a4a", "M50 35 A15 15 0 1 1 50 65 A15 15 0 1 1 50 35 M45 20 L55 20 L57 30 L43 30 Z M45 70 L55 70 L57 80 L43 80 Z", {kUI, kPower}, {}},
         {"TaskManager", "taskmanager", "Task Manager",     "#00838f", "M30 70 H38 V50 H30 Z M46 70 H54 V34 H46 Z M62 70 H70 V44 H62 Z", {kUI}, {}},
         {"Terminal",    "terminal",    "Terminal",         "#333333", "M28 30 H72 V70 H28 Z M34 42 L44 50 L34 58 M48 58 H64 V62 H48 Z", {kUI}, {"application/x-sh","text/x-shellscript"}},
