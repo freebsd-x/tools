@@ -239,18 +239,18 @@ int main() {
                   << (ok ? "\033[1;32mPASS\033[0m" : "\033[1;31mFAIL\033[0m") << "\n";
     }
 
-    // 4. Injected motion runs the SAME server-side hover arbitration as real input: a
-    //    server-owned cursor (17..31) with no edge or DnD under the pointer is released to
-    //    the arrow on the next motion.
-    set_cursor_shape(xbus, 23);  // se_resize (in the server-owned range)
+    // 4. Injected motion runs the SAME server-side hover arbitration as real input: a shape
+    //    the app asked for over its window is its own, and stays as the pointer moves there
+    //    (a page's arrows on a divider). One the compositor set goes (5b).
+    set_cursor_shape(xbus, 23);  // se_resize, as the compositor's own at a corner
     settle();
     uint32_t before = 0; get_cursor_shape(cs, xbus, before);
     inject_move(xbus, 3, 0);     // (still well inside the window)
     settle();
     uint32_t after = 0; get_cursor_shape(cs, xbus, after);
-    bool arb_ok = (before == 23) && (after == 1);
+    bool arb_ok = (before == 23) && (after == 23);
     std::cout << "  arbitration: se_resize(23) then move -> " << after
-              << "  (released to arrow)  "
+              << "  (the app's own: stays)  "
               << (arb_ok ? "\033[1;32mPASS\033[0m" : "\033[1;31mFAIL\033[0m") << "\n";
 
     // 4b. Stuck-cursor regression: an app's I-beam (2..11) must not stay once the pointer
@@ -276,6 +276,14 @@ int main() {
               << " (expect 22 s_resize)  "
               << (hover_ok ? "\033[1;32mPASS\033[0m" : "\033[1;31mFAIL\033[0m") << "\n";
 
+    // 5b. That one is the compositor's: back in the window, the arrow.
+    move_to(win_x + kWinW / 2, win_y + kWinH / 2);
+    uint32_t inside_shape = 0;
+    get_cursor_shape(cs, xbus, inside_shape);
+    const bool inside_ok = inside_shape == 1;
+    std::cout << "  window hover: from the edge back inside -> " << inside_shape << "  (released to arrow)  "
+              << (inside_ok ? "\033[1;32mPASS\033[0m" : "\033[1;31mFAIL\033[0m") << "\n";
+
     // 6. Drag-and-drop cursors reflect the operation: over a valid target →
     //    move (or copy with Ctrl); off any target → no_drop. Reuses window 1
     //    (created above, centred) as the drop target.
@@ -298,7 +306,7 @@ int main() {
               << s_copy << " (copy 12), off-target=" << s_nodrop << " (no_drop 14)  "
               << (dnd_ok ? "\033[1;32mPASS\033[0m" : "\033[1;31mFAIL\033[0m") << "\n";
 
-    const bool all_ok = move_ok && clamp_ok && owner_ok && shape_ok && arb_ok && stuck_ok && hover_ok && dnd_ok;
+    const bool all_ok = move_ok && clamp_ok && owner_ok && shape_ok && arb_ok && stuck_ok && hover_ok && inside_ok && dnd_ok;
     std::cout << (all_ok ? "\033[1;32m=== headless input smoke: PASS ===\033[0m\n"
                          : "\033[1;31m=== headless input smoke: FAIL ===\033[0m\n");
     return all_ok ? 0 : 1;
