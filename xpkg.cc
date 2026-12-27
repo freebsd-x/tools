@@ -12,7 +12,11 @@
 #include <iomanip>
 #include <fcntl.h>
 #include <spawn.h>
+#include <sys/sysctl.h>
+#include <sys/types.h>
 #include <sys/wait.h>
+
+#include "xpkg_new.h"
 
 extern char** environ;
 
@@ -67,6 +71,8 @@ static void print_usage() {
     std::cout << "  install <path>             Install a .xapp directory or .xpkg archive\n";
     std::cout << "  uninstall <id>             Uninstall an app by identifier\n";
     std::cout << "  pack <dir> [out]           Pack a .xapp directory into a .xpkg archive\n";
+    std::cout << "  new <Name> [--canvas] [dir] Start a new app from the SDK's starter (a plain window,\n";
+    std::cout << "                             or with --canvas one that draws for itself)\n";
     std::cout << "  info <id|path>             Show details for an installed app or .xpkg\n";
     std::cout << "  search <query>             Search installed apps by name or identifier\n";
     std::cout << "  update                     Download the remote package catalog\n";
@@ -236,6 +242,23 @@ static fs::path install_root() {
     const char* home = std::getenv("HOME");
     if (data && *data) return fs::path(data) / "freebsdx" / "apps";
     return fs::path(home ? home : ".") / ".local" / "share" / "freebsdx" / "apps";
+}
+
+// Where a starter app of the SDK is: beside an installed xpkg (<prefix>/share/freebsdx/sdk),
+// in $FBX_SDK_DIR, or in the source tree this is run from. Empty: nowhere.
+static fs::path starter_dir(const std::string& which) {
+    std::vector<fs::path> tries;
+    if (const char* sdk = std::getenv("FBX_SDK_DIR"); sdk && *sdk) tries.emplace_back(fs::path(sdk) / which);
+    std::error_code ec;
+    char exe[1024] = {};
+    size_t len = sizeof(exe) - 1;
+    const int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1};
+    if (::sysctl(mib, 4, exe, &len, nullptr, 0) == 0 && exe[0]) tries.emplace_back(fs::path(exe).parent_path().parent_path() / "share" / "freebsdx" / "sdk" / which);
+    tries.emplace_back(fs::path("/usr/local/share/freebsdx/sdk") / which);
+    tries.emplace_back(fs::path("sdk/xkit") / which);
+    for (const auto& t : tries)
+        if (fs::is_directory(t, ec)) return t;
+    return {};
 }
 
 // Every apps folder: the shell's, and the user's own even before the shell has
@@ -428,6 +451,37 @@ int main(int argc, char* argv[]) {
     }
 
     // ── pack ──────────────────────────────────────────────────────────────────
+    else if (command == "new") {
+        std::string name, dir;
+        bool canvas = false;
+        for (int i = 2; i < argc; ++i) {
+            const std::string a = argv[i];
+            if (a == "--canvas") canvas = true;
+            else if (name.empty()) name = a;
+            else if (dir.empty()) dir = a;
+            else { std::cerr << "Usage: xpkg new <Name> [--canvas] [dir]\n"; return 1; }
+        }
+        if (name.empty()) { std::cerr << "Usage: xpkg new <Name> [--canvas] [dir]\n"; return 1; }
+        if (const std::string wrong = xpkg_new::whyNot(name); !wrong.empty()) {
+            std::cerr << "xpkg new: " << wrong << "\n";
+            return 1;
+        }
+        const fs::path to = dir.empty() ? fs::path(xpkg_new::lowered(name)) : fs::path(dir);
+        const fs::path from = starter_dir(canvas ? "template-canvas" : "template");
+        if (from.empty()) {
+            std::cerr << "xpkg new: the SDK's starter apps aren't installed (share/freebsdx/sdk)\n";
+            return 1;
+        }
+        if (const std::string wrong = xpkg_new::make(from, to, name); !wrong.empty()) {
+            std::cerr << "xpkg new: " << wrong << "\n";
+            return 1;
+        }
+        std::cout << name << " is in " << to.string() << ". Next:\n"
+                  << "  cd " << to.string() << "\n"
+                  << "  meson setup build && ninja -C build\n"
+                  << "  ./build/" << xpkg_new::lowered(name) << "      (in the Terminal on the desktop)\n"
+                  << "  ./bundle.sh          (installs it for you)\n";
+    }
     else if (command == "pack") {
         if (argc < 3) { std::cerr << "Error: missing .xapp directory\n"; return 1; }
         fs::path src(argv[2]);
