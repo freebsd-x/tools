@@ -1,5 +1,6 @@
 // xpkg new: a new app from one of the SDK's starter apps (sdk/xkit/template, the plain
-// window "Hello"; sdk/xkit/template-canvas, "Board", which draws for itself).
+// window "Hello"; sdk/xkit/template-canvas, "Board", which draws for itself;
+// sdk/xgame/template, "Starfall", a game).
 #pragma once
 
 #include <cctype>
@@ -53,8 +54,10 @@ inline std::string renamed(std::string_view text, const fs::path& file, std::str
     const std::string low_from = lowered(starter), low_to = lowered(name);
     if (file.extension() == ".cc" || file.extension() == ".h") {
         std::string out(text);
-        const std::string title = "setTitle(\"" + std::string(starter) + "\")";
-        if (const size_t at = out.find(title); at != std::string::npos) out.replace(at, title.size(), "setTitle(\"" + std::string(name) + "\")");
+        for (const std::string says : {"setTitle(\"", ".title = \""}) {
+            const std::string title = says + std::string(starter) + "\"";
+            if (const size_t at = out.find(title); at != std::string::npos) out.replace(at, title.size(), says + std::string(name) + "\"");
+        }
         const std::string head = "// " + std::string(starter) + ":";
         if (out.rfind(head, 0) == 0) out.replace(0, head.size(), "// " + std::string(name) + ":");
         return out;

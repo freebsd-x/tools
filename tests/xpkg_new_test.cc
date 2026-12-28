@@ -80,19 +80,21 @@ TEST(XpkgNew, AStarterBecomesTheNewApp) {
 // The real starters, when the test runs in the source tree.
 TEST(XpkgNew, TheRealStarters) {
     Scratch s;
-    for (const char* which : {"sdk/xkit/template", "sdk/xkit/template-canvas"}) {
+    for (const char* which : {"sdk/xkit/template", "sdk/xkit/template-canvas", "sdk/xgame/template"}) {
         const fs::path from = fs::path(XPKG_SOURCE_ROOT) / which;
         if (!fs::exists(from)) GTEST_SKIP() << "no " << from;
-        const fs::path to = s.dir / fs::path(which).filename();
+        const fs::path to = s.dir / std::to_string(std::string_view(which).size());   // (two are named "template")
         ASSERT_EQ(make(from, to, "Timer"), "");
         EXPECT_NE(s.get(to / "Timer.xapp/manifest.json").find("org.example.timer"), std::string::npos);
         EXPECT_NE(s.get(to / "meson.build").find("executable('timer'"), std::string::npos);
         EXPECT_NE(s.get(to / "bundle.sh").find("Timer.xapp/bin/timer"), std::string::npos);
-        EXPECT_NE(s.get(to / "src/main.cc").find("setTitle(\"Timer\")"), std::string::npos);
+        const std::string main = s.get(to / "src/main.cc");
+        EXPECT_TRUE(main.find("setTitle(\"Timer\")") != std::string::npos || main.find(".title = \"Timer\"") != std::string::npos) << which;
         for (const auto& e : fs::recursive_directory_iterator(to))
             if (e.is_regular_file() && e.path().extension() != ".svg") {
                 const std::string text = s.get(fs::relative(e.path(), s.dir));
-                if (e.path().extension() != ".cc") EXPECT_EQ(wordReplaced(text, "hello", "") + wordReplaced(text, "board", ""), text + text) << e.path();
+                if (e.path().extension() == ".cc" || e.path().extension() == ".h") continue;
+                for (const char* old : {"hello", "board", "starfall"}) EXPECT_EQ(wordReplaced(text, old, ""), text) << e.path();
             }
     }
 }
