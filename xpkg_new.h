@@ -1,6 +1,7 @@
 // xpkg new: a new app from one of the SDK's starter apps (sdk/xkit/template, the plain
 // window "Hello"; sdk/xkit/template-canvas, "Board", which draws for itself;
-// sdk/xgame/template, "Starfall", a game).
+// sdk/xgame/template, "Starfall", a game;
+// sdk/x3d/template, "Gizmo", in 3D).
 #pragma once
 
 #include <cctype>

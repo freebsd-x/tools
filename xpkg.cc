@@ -71,9 +71,10 @@ static void print_usage() {
     std::cout << "  install <path>             Install a .xapp directory or .xpkg archive\n";
     std::cout << "  uninstall <id>             Uninstall an app by identifier\n";
     std::cout << "  pack <dir> [out]           Pack a .xapp directory into a .xpkg archive\n";
-    std::cout << "  new <Name> [--canvas|--game] [dir]\n";
+    std::cout << "  new <Name> [--canvas|--game|--3d] [dir]\n";
     std::cout << "                             Start a new app from one of the SDK's starters: a plain\n";
-    std::cout << "                             window, one that draws for itself, or a small game\n";
+    std::cout << "                             window, one that draws for itself, a small game,\n";
+    std::cout << "                             or a scene in 3D\n";
     std::cout << "  info <id|path>             Show details for an installed app or .xpkg\n";
     std::cout << "  search <query>             Search installed apps by name or identifier\n";
     std::cout << "  update                     Download the remote package catalog\n";
@@ -258,6 +259,7 @@ static fs::path starter_dir(const std::string& which) {
     tries.emplace_back(fs::path("/usr/local/share/freebsdx/sdk") / which);
     tries.emplace_back(fs::path("sdk/xkit") / which);
     if (which == "template-game") tries.emplace_back("sdk/xgame/template");
+    if (which == "template-3d") tries.emplace_back("sdk/x3d/template");
     for (const auto& t : tries)
         if (fs::is_directory(t, ec)) return t;
     return {};
@@ -458,12 +460,12 @@ int main(int argc, char* argv[]) {
         std::string starter = "template";
         for (int i = 2; i < argc; ++i) {
             const std::string a = argv[i];
-            if (a == "--canvas" || a == "--game") starter = "template-" + a.substr(2);
+            if (a == "--canvas" || a == "--game" || a == "--3d") starter = "template-" + a.substr(2);
             else if (name.empty()) name = a;
             else if (dir.empty()) dir = a;
-            else { std::cerr << "Usage: xpkg new <Name> [--canvas|--game] [dir]\n"; return 1; }
+            else { std::cerr << "Usage: xpkg new <Name> [--canvas|--game|--3d] [dir]\n"; return 1; }
         }
-        if (name.empty()) { std::cerr << "Usage: xpkg new <Name> [--canvas|--game] [dir]\n"; return 1; }
+        if (name.empty()) { std::cerr << "Usage: xpkg new <Name> [--canvas|--game|--3d] [dir]\n"; return 1; }
         if (const std::string wrong = xpkg_new::whyNot(name); !wrong.empty()) {
             std::cerr << "xpkg new: " << wrong << "\n";
             return 1;
