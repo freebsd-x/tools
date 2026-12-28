@@ -56,25 +56,31 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "FAIL: send CaptureFrame\n"); return 1;
     }
 
-    // Receive the reply datagram + its SCM_RIGHTS fd.
-    XBusMessage rep{};
-    struct iovec io{ &rep, sizeof(rep) };
-    union { char buf[CMSG_SPACE(sizeof(int))]; struct cmsghdr align; } u{};
-    struct msghdr m{};
-    m.msg_iov = &io; m.msg_iovlen = 1;
-    m.msg_control = u.buf; m.msg_controllen = sizeof(u.buf);
+    // The reply and its SCM_RIGHTS fd. What the desktop tells everyone (the sound's level, the
+    // network) can come before it, to this connection too: that isn't it.
     struct timeval tv{5, 0};
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-    ssize_t n = ::recvmsg(fd, &m, MSG_CMSG_CLOEXEC);
-    if (n != static_cast<ssize_t>(sizeof(rep))) {
-        std::fprintf(stderr, "FAIL: no CaptureFrame reply (n=%zd)\n", n); return 1;
-    }
-
+    XBusMessage rep{};
     int shm = -1;
-    for (cmsghdr* c = CMSG_FIRSTHDR(&m); c; c = CMSG_NXTHDR(&m, c))
-        if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS)
-            std::memcpy(&shm, CMSG_DATA(c), sizeof(int));
-    if (shm < 0) { std::fprintf(stderr, "FAIL: reply carried no shm fd (capture failed server-side)\n"); return 1; }
+    for (int others = 0;; ++others) {
+        struct iovec io{ &rep, sizeof(rep) };
+        union { char buf[CMSG_SPACE(sizeof(int))]; struct cmsghdr align; } u{};
+        struct msghdr m{};
+        m.msg_iov = &io; m.msg_iovlen = 1;
+        m.msg_control = u.buf; m.msg_controllen = sizeof(u.buf);
+        const ssize_t n = ::recvmsg(fd, &m, MSG_CMSG_CLOEXEC);
+        if (n <= 0 || others == 1000) {
+            std::fprintf(stderr, "FAIL: no CaptureFrame reply (n=%zd, %d other messages)\n", n, others); return 1;
+        }
+        shm = -1;
+        for (cmsghdr* c = CMSG_FIRSTHDR(&m); c; c = CMSG_NXTHDR(&m, c))
+            if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS)
+                std::memcpy(&shm, CMSG_DATA(c), sizeof(int));
+        if (n == static_cast<ssize_t>(sizeof(rep)) && rep.transaction_id_ == req.transaction_id_ && rep.opcode_ == req.opcode_ &&
+            std::strncmp(rep.service_name_, req.service_name_, sizeof(rep.service_name_)) == 0) break;
+        if (shm >= 0) ::close(shm);
+    }
+    if (shm < 0) { std::fprintf(stderr, "FAIL: the desktop couldn't take the picture\n"); return 1; }
 
     ScreencopyFrameInfo info{};
     std::memcpy(&info, rep.payload_, sizeof(info));
