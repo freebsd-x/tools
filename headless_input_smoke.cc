@@ -94,6 +94,16 @@ static void inject_move(XBusClient& x, int dx, int dy, uint32_t mods = 0) {
            {reinterpret_cast<const uint8_t*>(&m), sizeof(m)}, nullptr);
 }
 
+// The left button, pressed or let go.
+static void inject_button(XBusClient& x, bool down) {
+    InputMessage m{};
+    m.type_    = InputEventType::MouseButton;
+    m.value_a_ = 0x110;   // BTN_LEFT
+    m.value_b_ = down ? 1 : 0;
+    x.Call("com.freebsdx.Headless", static_cast<uint32_t>(HeadlessOpcode::InjectInput),
+           {reinterpret_cast<const uint8_t*>(&m), sizeof(m)}, nullptr);
+}
+
 // Begin a drag-and-drop with the given source surface id (any id that isn't the
 // drop target works for driving the cursor logic).
 static void start_drag(XBusClient& x, uint32_t source_id) {
@@ -287,6 +297,9 @@ int main() {
     // 6. Drag-and-drop cursors reflect the operation: over a valid target →
     //    move (or copy with Ctrl); off any target → no_drop. Reuses window 1
     //    (created above, centred) as the drop target.
+    //    The button is held for it, as a hand does: a drag ends when none is.
+    inject_button(xbus, true);
+    settle();
     start_drag(xbus, /*source=*/999);  // 999 != target id 1
     settle();
     { float x, y; get_pointer(cs, xbus, x, y);
@@ -301,6 +314,8 @@ int main() {
       inject_move(xbus, static_cast<int>(10.0f - x), static_cast<int>(static_cast<float>(info.height_) - 10.0f - y), 0); }
     settle();
     uint32_t s_nodrop = 0; get_cursor_shape(cs, xbus, s_nodrop);
+    inject_button(xbus, false);
+    settle();
     bool dnd_ok = (s_move == 13) && (s_copy == 12) && (s_nodrop == 14);
     std::cout << "  dnd cursors:  over-target=" << s_move << " (move 13), +Ctrl="
               << s_copy << " (copy 12), off-target=" << s_nodrop << " (no_drop 14)  "
