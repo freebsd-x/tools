@@ -360,10 +360,22 @@ static int install_from(const fs::path& src) {
     std::error_code ec;
     fs::create_directories(root, ec);
     const fs::path dest = root / bundle.filename();
+    // All there before the old one goes: with a full disk, what was installed stays.
+    const fs::path made = root / ("." + bundle.filename().string() + ".new");
     try {
+        if (fs::equivalent(bundle, dest, ec)) { std::cout << "It is installed there already\n"; return 0; }
+        fs::remove_all(made);
+        fs::copy(bundle, made, fs::copy_options::recursive);
         if (fs::exists(dest)) {
             if (is_checkout(dest)) {
                 std::cerr << "Error: " << dest.string() << " is a source checkout (it holds .git); not replacing it\n";
+                fs::remove_all(made, ec);
+                return 1;
+            }
+            std::string was_name, was_id, was_version, was_exec;
+            if (read_manifest(dest, was_name, was_id, was_version, was_exec) && was_id != id) {
+                std::cerr << "Error: " << dest.string() << " is another app, " << was_name << " (" << was_id << "); not replacing it\n";
+                fs::remove_all(made, ec);
                 return 1;
             }
             std::cout << "Updating " << name << "…\n";
@@ -371,8 +383,9 @@ static int install_from(const fs::path& src) {
         } else {
             std::cout << "Installing " << name << " v" << version << "…\n";
         }
-        fs::copy(bundle, dest, fs::copy_options::recursive);
+        fs::rename(made, dest);
     } catch (const std::exception& ex) {
+        fs::remove_all(made, ec);
         std::cerr << "Error: " << ex.what() << "\n"; return 1;
     }
     std::cout << "Done → " << dest.string() << "\n"
