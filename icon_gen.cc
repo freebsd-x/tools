@@ -114,7 +114,7 @@ int main() {
         {"Notes",       "notes",       "Notes",            "#f9a825", "M32 28 H68 V72 H32 Z M40 40 H60 V44 H40 Z M40 50 H60 V54 H40 Z M40 60 H52 V64 H40 Z", {kUI}, {}},
         {"PDFViewer",   "pdfviewer",   "PDF Viewer",       "#c62828", "M34 28 H58 L68 38 V72 H34 Z M42 50 H58 V54 H42 Z M42 58 H58 V62 H42 Z", {kUI}, {"application/pdf"}},
         {"Scene3D",     "scene3d",     "3D Demo",          "#5b4bd6", "M50 24 L73 37 L50 50 L27 37 Z M25 41 L48 54 V79 L25 66 Z M75 41 L52 54 V79 L75 66 Z", {kUI}, {}},
-        {"Settings",    "settings",    "System Settings",  "#4a4a4a", "M50 35 A15 15 0 1 1 50 65 A15 15 0 1 1 50 35 M45 20 L55 20 L57 30 L43 30 Z M45 70 L55 70 L57 80 L43 80 Z", {kUI, kPower}, {}},
+        {"Settings",    "settings",    "System Settings",  "#4a4a4a", "M44.3 27.7 L44.8 19.4 L55.2 19.4 L55.7 27.7 L61.7 30.2 L67.9 24.7 L75.3 32.1 L69.8 38.3 L72.3 44.3 L80.6 44.8 L80.6 55.2 L72.3 55.7 L69.8 61.7 L75.3 67.9 L67.9 75.3 L61.7 69.8 L55.7 72.3 L55.2 80.6 L44.8 80.6 L44.3 72.3 L38.3 69.8 L32.1 75.3 L24.7 67.9 L30.2 61.7 L27.7 55.7 L19.4 55.2 L19.4 44.8 L27.7 44.3 L30.2 38.3 L24.7 32.1 L32.1 24.7 L38.3 30.2 Z M50 40 A10 10 0 1 0 50 60 A10 10 0 1 0 50 40 Z", {kUI, kPower}, {}},
         {"TaskManager", "taskmanager", "Task Manager",     "#00838f", "M30 70 H38 V50 H30 Z M46 70 H54 V34 H46 Z M62 70 H70 V44 H62 Z", {kUI}, {}},
         {"Terminal",    "terminal",    "Terminal",         "#333333", "M28 30 H72 V70 H28 Z M34 42 L44 50 L34 58 M48 58 H64 V62 H48 Z", {kUI}, {"application/x-sh","text/x-shellscript"}},
         {"TextEditor",  "texteditor",  "Text Editor",      "#3949ab", "M34 28 H58 L68 38 V72 H34 Z M42 46 H60 V50 H42 Z M42 54 H60 V58 H42 Z M42 62 H54 V66 H42 Z", {kUI},
