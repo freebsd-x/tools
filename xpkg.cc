@@ -194,6 +194,31 @@ static std::string key_label(const fs::path& p) {
     return p.stem().string();
 }
 
+// A package's GPG signature is by one of the keys imported here, and not by just any in the
+// person's own keyring: a key removed here was trusted still, as it was in that one too, and so
+// was anyone they had ever written to.
+static bool gpgTrusted(const fs::path& keys, const std::string& sig, const std::string& pkg) {
+    std::error_code ec;
+    std::string at = (fs::temp_directory_path(ec) / "fbx-keys-XXXXXX").string();
+    if (ec || !::mkdtemp(at.data())) return false;
+    const std::string ring = at + "/key.gpg";
+    bool good = false;
+    for (fs::directory_iterator it(keys, ec), end; !ec && !good && it != end; it.increment(ec)) {
+        std::error_code no;
+        if (!it->is_regular_file(no) || it->path().extension() != ".asc") continue;
+        // (As text, or as it is already: gpgv takes only the latter.)
+        std::string first;
+        { std::ifstream f(it->path()); std::getline(f, first); }
+        const bool text = first.rfind("-----BEGIN", 0) == 0;
+        fs::remove(ring, no);
+        if (text ? run({"gpg", "--quiet", "--batch", "--yes", "--dearmor", "-o", ring, "--", it->path().string()}, true) != 0
+                 : !fs::copy_file(it->path(), ring, no)) continue;
+        good = run({"gpgv", "--quiet", "--keyring", ring, "--", sig, pkg}, true) == 0;
+    }
+    fs::remove_all(at, ec);
+    return good;
+}
+
 // Verify pkg against trusted keys in trust store.
 // Returns {ok, message}.
 static std::pair<bool,std::string> cli_verify(const fs::path& pkg) {
@@ -221,9 +246,9 @@ static std::pair<bool,std::string> cli_verify(const fs::path& pkg) {
     }
 
     // GPG
-    return run({"gpg", "--quiet", "--batch", "--verify", gs, pkg.string()}, true) == 0
+    return gpgTrusted(kdir, gs, pkg.string())
            ? std::make_pair(true, std::string("verified via GPG"))
-           : std::make_pair(false, std::string("GPG verification failed"));
+           : std::make_pair(false, std::string("GPG signature not trusted by any key in the trust store"));
 }
 
 // The require-signed policy (xpkg signing-policy on|off).
@@ -767,11 +792,6 @@ int main(int argc, char* argv[]) {
             fs::copy_file(src, dest, fs::copy_options::overwrite_existing);
         } catch (const std::exception& ex) {
             std::cerr << "Error: " << ex.what() << "\n"; return 1;
-        }
-
-        // For GPG keys also import into keyring
-        if (!is_ms) {
-            (void)run({"gpg", "--import", src.string()}, true);
         }
 
         std::cout << "Key trusted: " << key_label(dest) << "\n";
