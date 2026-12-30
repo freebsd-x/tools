@@ -97,7 +97,10 @@ inline std::string make(const fs::path& from, const fs::path& to, std::string_vi
                 std::ifstream in(it->path(), std::ios::binary);
                 std::stringstream all;
                 all << in.rdbuf();
-                std::ofstream(out, std::ios::binary) << renamed(all.str(), it->path(), starter, name);
+                std::ofstream f(out, std::ios::binary);
+                f << renamed(all.str(), it->path(), starter, name);
+                f.close();
+                if (in.bad() || !f) return "can't write " + out.string() + " (is the disk full?)";
             } else {
                 fs::copy_file(it->path(), out, ec);
             }
