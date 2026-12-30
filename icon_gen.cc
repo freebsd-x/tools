@@ -68,7 +68,6 @@ void writeImage(const std::string& path, uint32_t w, uint32_t h, const std::stri
 int main() {
     // ── App bundle table (keep alphabetical). ────
     const std::vector<App> apps = {
-        {"AppManager",  "appmanager",  "App Manager", {kUI}, {}},
         {"Archive",     "archive",     "Archive", {kUI, kStorage}, {"application/zip","application/x-tar","application/gzip"}},
         {"Browser",     "browser",     "Web Browser", {kUI}, {"text/html"}},
         {"Calculator",  "calculator",  "Calculator", {kUI}, {}},
