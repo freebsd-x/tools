@@ -96,8 +96,10 @@ static std::string json_value(const std::string& json, const std::string& key) {
     std::string k = "\"" + key + "\":";
     size_t pos = json.find(k);
     if (pos == std::string::npos) return "";
-    size_t s = json.find('"', pos + k.size());
+    size_t s = json.find_first_not_of(" \t\r\n", pos + k.size());
     if (s == std::string::npos) return "";
+    if (json[s] != '"')                      // a number, or true: as it's written (not the next text along)
+        return json.substr(s, json.find_first_of(",}] \t\r\n", s) - s);
     size_t e = json.find('"', s + 1);
     if (e == std::string::npos) return "";
     return json.substr(s + 1, e - s - 1);
@@ -125,9 +127,10 @@ static bool read_manifest(const fs::path& bundle, std::string& name, std::string
 
 static constexpr const char* kCatalogUrl = "https://pkg.freebsd-x.org/catalog.json";
 
+// (The desktop's own: it moved from the home folder, and one kept there was taken away the next
+// time the desktop started.)
 static fs::path catalog_cache_path() {
-    const char* home = std::getenv("HOME");
-    return home ? fs::path(home) / ".freebsdx-catalog.json" : fs::path("/tmp/.freebsdx-catalog.json");
+    return fbx::shared::appdata::cache(fbx::shared::appdata::kDesktop, "catalog.json");
 }
 
 struct RemoteEntry {
@@ -274,6 +277,13 @@ static bool require_signed() {
     while (std::getline(f, line))
         if (line.rfind("require_signed=", 0) == 0) return line.substr(15) == "1";
     return false;
+}
+
+// A path as given, without the "/" the shell's completion ends a folder with (its name then
+// was empty, and "Foo.xapp/" no .xapp).
+static fs::path given(std::string p) {
+    while (p.size() > 1 && p.back() == '/') p.pop_back();
+    return p;
 }
 
 // Where an install goes: as root, the system's apps folder next to the installed
@@ -459,7 +469,7 @@ int main(int argc, char* argv[]) {
     // ── install ───────────────────────────────────────────────────────────────
     else if (command == "install") {
         if (argc < 3) { std::cerr << "Error: missing path\n"; return 1; }
-        return install_from(argv[2]);
+        return install_from(given(argv[2]));
     }
 
     // ── uninstall ─────────────────────────────────────────────────────────────
@@ -542,7 +552,7 @@ int main(int argc, char* argv[]) {
     }
     else if (command == "pack") {
         if (argc < 3) { std::cerr << "Error: missing .xapp directory\n"; return 1; }
-        fs::path src(argv[2]);
+        const fs::path src = given(argv[2]);
         if (!fs::is_directory(src) || src.extension() != ".xapp") {
             std::cerr << "Error: source must be a .xapp directory\n"; return 1;
         }
@@ -577,7 +587,7 @@ int main(int argc, char* argv[]) {
         std::string arg = argv[2];
 
         // Could be a path to a .xapp dir or .xpkg file, or an installed identifier
-        fs::path p(arg);
+        const fs::path p = given(arg);
         std::string name, id, version, exec;
         bool found = false;
 
