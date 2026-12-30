@@ -1,5 +1,6 @@
 #include "shared/app_data.h"
 #include "shared/logger.h"
+#include "xserver/mini_json.h"
 #include "xshell/app_discovery.h"
 #include <iostream>
 #include <filesystem>
@@ -145,28 +146,10 @@ static std::vector<RemoteEntry> load_catalog() {
     auto json = read_file(path);
     if (json.empty()) return entries;
 
-    std::string key = "\"packages\"";
-    size_t arr_pos = json.find('[', json.find(key));
-    if (arr_pos == std::string::npos) return entries;
-    size_t arr_end = json.rfind(']');
-
-    size_t i = arr_pos + 1;
-    while (i < arr_end) {
-        size_t obj_start = json.find('{', i);
-        if (obj_start > arr_end || obj_start == std::string::npos) break;
-        size_t obj_end = json.find('}', obj_start);
-        if (obj_end == std::string::npos) break;
-        std::string obj = json.substr(obj_start, obj_end - obj_start + 1);
-        RemoteEntry e;
-        e.identifier   = json_value(obj, "identifier");
-        e.name         = json_value(obj, "name");
-        e.version      = json_value(obj, "version");
-        e.category     = json_value(obj, "category");
-        e.description  = json_value(obj, "description");
-        e.download_url = json_value(obj, "download_url");
-        e.size_kb = static_cast<uint32_t>(std::strtoul(json_value(obj, "size_kb").c_str(), nullptr, 10));   // (no number: 0)
+    for (auto& p : fbx::xserver::mini_json::objectArray(json, "packages")) {
+        RemoteEntry e{p["identifier"], p["name"], p["version"], p["category"], p["description"], p["download_url"],
+                      static_cast<uint32_t>(std::strtoul(p["size_kb"].c_str(), nullptr, 10))};   // (no number: 0)
         if (!e.identifier.empty()) entries.push_back(std::move(e));
-        i = obj_end + 1;
     }
     return entries;
 }
