@@ -1,3 +1,4 @@
+#include "shared/app_data.h"
 #include "shared/logger.h"
 #include "xshell/app_discovery.h"
 #include <iostream>
@@ -6,6 +7,7 @@
 #include <vector>
 #include <string>
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
 #include <unistd.h>
@@ -168,10 +170,11 @@ static std::vector<RemoteEntry> load_catalog() {
 
 // ─── Package signing helpers ──────────────────────────────────────────────────
 
+// The desktop's own (PkgSigningService): what App Manager trusts and requires holds here too.
+// (It moved from ~/.freebsdx-pkg-trust, which was still looked in here: an unsigned package was
+// installed though App Manager required a signature.)
 static fs::path trust_dir() {
-    const char* home = std::getenv("HOME");
-    return home ? fs::path(home) / ".freebsdx-pkg-trust"
-                : fs::path("/tmp/.freebsdx-pkg-trust");
+    return fbx::shared::appdata::desktop("package-trust");
 }
 
 static fs::path keys_dir() {
@@ -191,6 +194,20 @@ static std::string key_label(const fs::path& p) {
     if (line.find("-----BEGIN PGP") != std::string::npos)
         return p.stem().string() + " (GPG)";
     return p.stem().string();
+}
+
+// What a key goes by: a file "<number>_<name>.asc" by its number, a minisign one by the first 16
+// letters and digits of the key, as App Manager shows it.
+static std::string key_fingerprint(const fs::path& p) {
+    const std::string stem = p.stem().string();
+    if (p.extension() == ".asc") return stem.substr(0, stem.find('_'));
+    std::ifstream f(p);
+    std::string line, id;
+    std::getline(f, line);
+    std::getline(f, line);
+    for (const char c : line)
+        if (id.size() < 16 && std::isalnum(static_cast<unsigned char>(c))) id += c;
+    return id.empty() ? stem : id;
 }
 
 // A package's GPG signature is by one of the keys imported here, and not by just any in the
@@ -783,8 +800,12 @@ int main(int argc, char* argv[]) {
 
         std::string ext = src.extension().string();
         bool is_ms = (ext == ".pub");
-        std::string dest_name = std::to_string(std::time(nullptr))
-                              + (is_ms ? ".pub" : ".asc");
+        // (Two within a second: the second was written over the first.)
+        const std::string first = std::to_string(std::time(nullptr));
+        std::string number = first;
+        for (int n = 2; fs::exists(kdir / (number + ".pub")) || fs::exists(kdir / (number + ".asc")); ++n)
+            number = first + "-" + std::to_string(n);
+        std::string dest_name = number + (is_ms ? ".pub" : ".asc");
         fs::path dest = kdir / dest_name;
 
         try {
@@ -794,6 +815,7 @@ int main(int argc, char* argv[]) {
         }
 
         std::cout << "Key trusted: " << key_label(dest) << "\n";
+        std::cout << "Fingerprint: " << key_fingerprint(dest) << "\n";
         std::cout << "Stored at:   " << dest << "\n";
     }
 
@@ -812,7 +834,7 @@ int main(int argc, char* argv[]) {
         bool removed = false;
         for (const auto& e : fs::directory_iterator(kdir)) {
             if (!e.is_regular_file()) continue;
-            if (e.path().stem().string() == target) {
+            if (e.path().stem().string() == target || key_fingerprint(e.path()) == target) {
                 std::cout << "Removing key: " << key_label(e.path()) << "\n";
                 fs::remove(e.path());
                 removed = true;
@@ -821,11 +843,11 @@ int main(int argc, char* argv[]) {
         }
 
         if (!removed) {
-            std::cerr << "No key found with stem '" << target << "' in trust store.\n";
+            std::cerr << "No key '" << target << "' in the trust store.\n";
             std::cout << "Trusted keys in " << kdir << ":\n";
             for (const auto& e : fs::directory_iterator(kdir)) {
                 if (e.is_regular_file())
-                    std::cout << "  " << e.path().stem().string()
+                    std::cout << "  " << key_fingerprint(e.path())
                               << "  — " << key_label(e.path()) << "\n";
             }
             return 1;
@@ -859,10 +881,19 @@ int main(int argc, char* argv[]) {
         }
 
         try { fs::create_directories(trust_dir()); } catch (...) {}
-        std::ofstream f(policy_file);
-        if (!f) { std::cerr << "Error: cannot write policy file\n"; return 1; }
+        // (Beside it first: a full disk left it empty, which asks for no signature.)
+        const fs::path next = policy_file.string() + ".new";
+        std::ofstream f(next, std::ios::trunc);
         f << "require_signed=" << (val == "on" ? 1 : 0) << "\n";
         f << "allow_unknown="  << (val == "on" ? 0 : 1) << "\n";
+        f.close();
+        std::error_code ec;
+        if (!f.fail()) fs::rename(next, policy_file, ec);
+        if (f.fail() || ec) {
+            std::error_code no;
+            fs::remove(next, no);
+            std::cerr << "Error: cannot write policy file\n"; return 1;
+        }
         std::cout << "Package signing enforcement: " << val << "\n";
     }
 
