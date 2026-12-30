@@ -159,8 +159,7 @@ static std::vector<RemoteEntry> load_catalog() {
         e.category     = json_value(obj, "category");
         e.description  = json_value(obj, "description");
         e.download_url = json_value(obj, "download_url");
-        std::string skb = json_value(obj, "size_kb");
-        e.size_kb = skb.empty() ? 0 : static_cast<uint32_t>(std::stoul(skb));
+        e.size_kb = static_cast<uint32_t>(std::strtoul(json_value(obj, "size_kb").c_str(), nullptr, 10));   // (no number: 0)
         if (!e.identifier.empty()) entries.push_back(std::move(e));
         i = obj_end + 1;
     }
